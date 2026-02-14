@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <meta name="title" content="SAFER: Risk-Constrained Sample-then-Filter in Large Language Models">
+  <meta name="description" content="SAFER introduces a two-stage risk control framework for LLMs: abstention-aware sampling and conformalized filtering to control miscoverage in open-ended QA.">
+  <meta name="keywords" content="SAFER, Large Language Models, Risk Control, Conformal Prediction, Selective Classification, Uncertainty Quantification, Miscoverage, Open-ended QA">
+  <meta name="author" content="Qingni Wang, Yue Fan, Xin Eric Wang">
+
+  <title>SAFER: Risk-Constrained Sample-then-Filter in Large Language Models</title>
+
+  <!-- MathJax for LaTeX formulas -->
+  <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+
+  <link rel="stylesheet" href="static/css/bulma.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --primary-blue: #1e40af;
+      --light-blue: #3b82f6;
+      --sky-blue: #0ea5e9;
+      --gradient-start: #1e3a8a;
+      --gradient-end: #3b82f6;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      padding: 0;
+      background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 50%, #bae6fd 100%);
+      min-height: 100vh;
+      color: #1e293b;
+    }
+
+    .hero-section {
+      background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 30%, #f0f9ff 70%, #e0f2fe 100%);
+      padding: 80px 20px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-section::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: 
+        radial-gradient(circle at 10% 20%, rgba(14, 165, 233, 0.15) 0%, transparent 40%),
+        radial-gradient(circle at 90% 80%, rgba(59, 130, 246, 0.15) 0%, transparent 40%),
+        radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.3) 0%, transparent 50%);
+      pointer-events: none;
+      animation: shimmer 8s ease-in-out infinite alternate;
+    }
+
+    @keyframes shimmer {
+      0% { opacity: 0.8; }
+      100% { opacity: 1; }
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 1;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    .title-main {
+      font-family: 'Fraunces', serif;
+      font-size: 4rem;
+      font-weight: 700;
+      color: #1e40af;
+      margin: 0;
+      letter-spacing: -0.03em;
+    }
+
+    .subtitle-text {
+      font-size: 1.4rem;
+      color: #0369a1;
+      margin: 16px 0 0;
+      font-weight: 600;
+    }
+
+    .authors {
+      margin-top: 32px;
+      color: #1e40af;
+    }
+
+    .author-name {
+      color: #1e40af;
+      text-decoration: none;
+      font-weight: 600;
+      transition: opacity 0.2s;
+    }
+
+    .author-name:hover {
+      opacity: 0.7;
+      text-decoration: underline;
+    }
+
+    .affiliation {
+      color: #0369a1;
+      font-size: 0.95rem;
+      margin-top: 8px;
+    }
+
+    .links {
+      margin-top: 28px;
+      display: flex;
+      justify-content: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .link-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 24px;
+      background: #1e40af;
+      color: white;
+      text-decoration: none;
+      border-radius: 30px;
+      font-weight: 600;
+      transition: all 0.3s ease;
+      border: 2px solid #1e40af;
+    }
+
+    .link-btn:hover {
+      background: #2563eb;
+      border-color: #2563eb;
+      transform: translateY(-2px);
+    }
+
+    .link-btn.primary {
+      background: white;
+      color: #1e40af;
+      border-color: white;
+    }
+
+    .link-btn.primary:hover {
+      background: #e0f2fe;
+      border-color: #1e40af;
+    }
+
+    .section {
+      padding: 60px 20px;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    .section-title {
+      font-family: 'Fraunces', serif;
+      font-size: 2rem;
+      color: #1e40af;
+      margin-bottom: 24px;
+      text-align: center;
+      font-weight: 600;
+    }
+
+    .abstract-box {
+      background: white;
+      border-radius: 16px;
+      padding: 40px;
+      box-shadow: 0 4px 20px rgba(30, 64, 175, 0.1);
+      text-align: justify;
+      line-height: 1.9;
+      font-size: 0.95rem;
+      font-family: 'Georgia', 'Times New Roman', serif;
+      color: #334155;
+    }
+
+    .method-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 24px;
+      margin-top: 32px;
+    }
+
+    .method-card {
+      background: white;
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 4px 20px rgba(30, 64, 175, 0.1);
+      transition: transform 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .method-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 8px 30px rgba(30, 64, 175, 0.15);
+    }
+
+    .method-card h3 {
+      font-family: 'Fraunces', serif;
+      color: #1e40af;
+      margin-top: 0;
+      font-size: 1.3rem;
+    }
+
+    .method-card p {
+      color: #475569;
+      line-height: 1.6;
+    }
+
+    .method-number {
+      display: inline-block;
+      width: 36px;
+      height: 36px;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      color: white;
+      border-radius: 50%;
+      text-align: center;
+      line-height: 36px;
+      font-weight: 700;
+      margin-bottom: 16px;
+    }
+
+    .overview-image {
+      background: white;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 4px 20px rgba(30, 64, 175, 0.1);
+      text-align: center;
+      margin-bottom: 32px;
+      max-width: 700px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    .overview-title {
+      font-family: 'Fraunces', serif;
+      font-size: 1.8rem;
+      color: #1e40af;
+      margin-bottom: 20px;
+      font-weight: 600;
+    }
+
+    .overview-image img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 8px;
+    }
+
+    .evaluation-section {
+      background: white;
+      border-radius: 16px;
+      padding: 32px;
+      box-shadow: 0 4px 20px rgba(30, 64, 175, 0.1);
+      margin-bottom: 32px;
+    }
+
+    .evaluation-section h3 {
+      font-family: 'Fraunces', serif;
+      color: #1e40af;
+      font-size: 1.4rem;
+      margin-top: 0;
+      margin-bottom: 24px;
+    }
+
+    .evaluation-figures {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 32px;
+    }
+
+    .figure-wrapper {
+      text-align: center;
+    }
+
+    .figure-wrapper img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 8px;
+    }
+
+    .figure-caption {
+      color: #64748b;
+      font-size: 0.85rem;
+      margin-top: 12px;
+      line-height: 1.5;
+    }
+
+    .carousel-container {
+      position: relative;
+      max-width: 800px;
+      margin: 0 auto;
+      background: white;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 4px 20px rgba(30, 64, 175, 0.1);
+    }
+
+    .carousel-slides {
+      position: relative;
+      overflow: hidden;
+    }
+
+    .carousel-slide {
+      display: none;
+      text-align: center;
+    }
+
+    .carousel-slide img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 8px;
+    }
+
+    .carousel-btn {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      background: #1e40af;
+      color: white;
+      border: none;
+      padding: 16px 20px;
+      cursor: pointer;
+      border-radius: 50%;
+      font-size: 18px;
+      z-index: 10;
+      transition: background 0.3s;
+    }
+
+    .carousel-btn:hover {
+      background: #2563eb;
+    }
+
+    .carousel-btn.prev {
+      left: 10px;
+    }
+
+    .carousel-btn.next {
+      right: 10px;
+    }
+
+    .carousel-dots {
+      text-align: center;
+      margin-top: 16px;
+    }
+
+    .dot {
+      cursor: pointer;
+      height: 12px;
+      width: 12px;
+      margin: 0 6px;
+      background-color: #cbd5e1;
+      border-radius: 50%;
+      display: inline-block;
+      transition: background-color 0.3s;
+    }
+
+    .dot.active, .dot:hover {
+      background-color: #1e40af;
+    }
+
+    .datasets-section {
+      background: white;
+      border-radius: 16px;
+      padding: 32px;
+      box-shadow: 0 4px 20px rgba(30, 64, 175, 0.1);
+    }
+
+    .datasets-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 20px;
+      margin-top: 20px;
+    }
+
+    .dataset-item {
+      text-align: center;
+      padding: 20px;
+      background: linear-gradient(135deg, #f0f9ff, #e0f2fe);
+      border-radius: 12px;
+    }
+
+    .dataset-item h4 {
+      color: #1e40af;
+      margin: 0 0 8px;
+    }
+
+    .dataset-item p {
+      color: #64748b;
+      margin: 0;
+      font-size: 0.9rem;
+    }
+
+    .keypoints {
+      background: white;
+      border-radius: 16px;
+      padding: 32px;
+      box-shadow: 0 4px 20px rgba(30, 64, 175, 0.1);
+    }
+
+    .keypoints ul {
+      list-style: none;
+      padding: 0;
+    }
+
+    .keypoints li {
+      padding: 12px 0;
+      padding-left: 32px;
+      position: relative;
+      color: #475569;
+      line-height: 1.6;
+      font-size: 0.85rem;
+    }
+
+    .keypoints li::before {
+      content: '✓';
+      position: absolute;
+      left: 0;
+      color: #2563eb;
+      font-weight: bold;
+    }
+
+    .bibtex-section {
+      background: #1e293b;
+      border-radius: 16px;
+      padding: 32px;
+      margin-top: 40px;
+    }
+
+    .bibtex-section h2 {
+      color: white;
+      font-family: 'Fraunces', serif;
+      margin-top: 0;
+    }
+
+    .bibtex-code {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 20px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-family: 'Monaco', 'Menlo', monospace;
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+
+    footer {
+      text-align: center;
+      padding: 40px 20px;
+      color: #64748b;
+      font-size: 0.9rem;
+    }
+
+    footer a {
+      color: #2563eb;
+    }
+
+    @media (max-width: 768px) {
+      .title-main {
+        font-size: 2.5rem;
+      }
+      .subtitle-text {
+        font-size: 1.1rem;
+      }
+      .links {
+        flex-direction: column;
+        align-items: center;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Hero Section -->
+  <section class="hero-section">
+    <div class="hero-content">
+      <h1 class="title-main">SAFER</h1>
+      <p class="subtitle-text">Risk-Constrained Sample-then-Filter in Large Language Models</p>
+
+      <div class="authors">
+        <p>
+          <a href="https://cece1031.github.io" class="author-name">Qingni Wang</a><sup>1</sup> •
+          <a href="http://www.yfan.site" class="author-name">Yue Fan</a><sup>1</sup> •
+          <a href="https://eric-xw.github.io" class="author-name">Xin Eric Wang</a><sup>1,2</sup>
+        </p>
+        <p class="affiliation">
+          <sup>1</sup>University of California, Santa Cruz &nbsp;•&nbsp;
+          <sup>2</sup>University of California, Santa Barbara
+        </p>
+      </div>
+
+      <div class="links">
+        <a href="https://openreview.net/forum?id=kJmLmOvwLC&referrer=%5Bthe%20profile%20of%20Qingni%20Wang%5D(%2Fprofile%3Fid%3D~Qingni_Wang1)" class="link-btn primary" target="_blank">
+          <i class="fas fa-file-pdf"></i> Paper
+        </a>
+        <a href="https://github.com/eric-ai-lab/SAFER" class="link-btn" target="_blank">
+          <i class="fab fa-github"></i> Code
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Overview Figure -->
+  <section class="section">
+    <h2 class="overview-title">How Does SAFER Work?</h2>
+    <div class="overview-image">
+      <img src="static/images/overview.png" alt="SAFER Overview">
+      <p style="color: #64748b; margin-top: 16px; font-size: 0.95rem;">
+        Overview of SAFER's calibration and test-time process. In Stage I, we derive a statistically valid minimum sample budget \(\hat{s}\) that can strictly control the test-time risk of the candidate set of size \(\hat{s}\) not covering correct answers. 
+    In Stage II, we employ the calibration instances, which can obtain admissible answers within \(\hat{s}\) samples, to calibrate a threshold \(\hat{t}\). 
+    This threshold filters out unreliable answers in the candidate set while still constraining the miscoverage risk of the final prediction set. 
+      </p>
+    </div>
+  </section>
+
+  <!-- Abstract -->
+  <section class="section">
+    <h2 class="section-title">Abstract</h2>
+    <div class="abstract-box">
+      <p>
+        As large language models (LLMs) are increasingly deployed in risk-sensitive applications such as real-world open-ended question answering (QA), ensuring the trustworthiness of their outputs has become critical. Existing selective conformal prediction (SCP) methods provide statistical guarantees by constructing prediction sets with a constrained miscoverage rate for correct answers. However, prior works unrealistically assume that admissible answers for all instances can be obtained via finite sampling, even for open-ended QA scenarios that lack a fixed and finite solution space. To address this, we introduce a two-stage risk control framework comprising <strong>SA</strong>bstention-aware <strong>S</strong>ampling and <strong>F</strong>iltering (SAFER). Firstly, on a held-out calibration set, SAFER calibrates a sampling budget within the maximum sampling cap, using the Clopper-Pearson exact method at a user-desired risk level. If the risk level cannot be satisfied within the cap, we abstain; otherwise, the calibrated sampling budget becomes the minimum requirements at test time. Then, we employ calibration instances where correct answers are attainable under the calibrated budget and apply the conformal risk control method to determine a statistically valid uncertainty threshold, which filters unreliable distractors from the candidate set for each test data point. We evaluate SAFER on three free-form QA datasets utilizing five popular LLMs, and demonstrate that it rigorously constrains two-stage miscoverage risks at test time.
+      </p>
+    </div>
+  </section>
+
+  <!-- Method -->
+  <section class="section">
+    <h2 class="section-title">Method</h2>
+    <div class="method-grid">
+      <div class="method-card">
+        <span class="method-number">1</span>
+        <h3>Stage I: How to sample?</h3>
+        <p>
+          Find minimum budget \(\hat{s}\) satisfying user-specified risk \(\alpha\). We abstain this risk level if \(\hat{R}^+(M) > \alpha\). Here \(M\) stands for the max sampling budget.
+          $$ \hat{s} = \inf\{s \in [1, M]: \hat{R}^+(s) \le \alpha \}. $$
+        </p>
+      </div>
+      <div class="method-card">
+        <span class="method-number">2</span>
+        <h3>Stage II: How to filter?</h3>
+        <p>Apply conformal risk control on calibration instances to determine uncertainty threshold \(\hat{t}\) that filters unreliable distractors.</p>
+        <div class="method-formula">
+          $$ \hat{t} = \inf\left\{t: \frac{N'L_{N'}(t) + 1}{N' + 1} \le \beta \right\}. $$
+        </div>
+      </div>
+      <div class="method-card">
+        <span class="method-number">3</span>
+        <h3>Test-Time Inference</h3>
+        <p>Generate \(\hat{s}\) candidates and filter using threshold \(\hat{t}\) to form final prediction set with rigorous risk control under high propbability.</p>
+        <div class="method-formula">
+          $$ \Pr(\text{miscoverage} ) \le \alpha + \beta - \alpha\beta. $$
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Experiments -->
+  <section class="section">
+    <h2 class="section-title">Experiments</h2>
+    <div class="experiments-content">
+      
+      <div class="evaluation-section">
+        <h3>Empirical Evaluation</h3>
+        <div class="evaluation-figures">
+          <div class="figure-wrapper">
+            <img src="static/images/figure2.jpg" alt="Empirical miscoverage rates">
+            <p class="figure-caption">
+              Empirical miscoverage rates vs. sampling budget. Dashed lines: system upper bounds (Clopper-Pearson). Solid lines: test-time empirical rates.
+            </p>
+          </div>
+          <div class="figure-wrapper">
+            <img src="static/images/figure3.jpg" alt="TRON vs SAFER for EER control">
+            <p class="figure-caption">
+              Comparison of TRON and SAFER for test-time EER control in sampling. SAFER achieves lower risk levels.
+            </p>
+          </div>
+        </div>
+        
+        <div class="evaluation-figures" style="margin-top: 32px;">
+          <div class="figure-wrapper">
+            <img src="static/images/table1.jpg" alt="Test-time EER results">
+            <p class="figure-caption">
+              Test-time EER results in the filtering stage on TriviaQA (α = 0.05) and CoQA (α = 0.25) at various risk levels (β).
+            </p>
+          </div>
+          <div class="figure-wrapper">
+            <img src="static/images/figure4.jpg" alt="Calibrated sampling budget comparison">
+            <p class="figure-caption">
+              Comparison of calibrated sampling budget vs. prediction set size after filtering. Filtering compresses budgets into tighter sets while maintaining risk control.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- More Results -->
+  <section class="section">
+    <h2 class="section-title">More Results</h2>
+    <div class="carousel-container">
+      <button class="carousel-btn prev" onclick="moveSlide(-1)">&#10094;</button>
+      <div class="carousel-slides">
+        <div class="carousel-slide">
+          <img src="static/images/figure5.jpg" alt="Figure 5">
+        </div>
+        <div class="carousel-slide">
+          <img src="static/images/figure6.jpg" alt="Figure 6">
+        </div>
+        <div class="carousel-slide">
+          <img src="static/images/figure7.jpg" alt="Figure 7">
+        </div>
+        <div class="carousel-slide">
+          <img src="static/images/figure13.jpg" alt="Figure 13">
+        </div>
+      </div>
+      <button class="carousel-btn next" onclick="moveSlide(1)">&#10095;</button>
+    </div>
+    <div class="carousel-dots">
+      <span class="dot active" onclick="currentSlide(0)"></span>
+      <span class="dot" onclick="currentSlide(1)"></span>
+      <span class="dot" onclick="currentSlide(2)"></span>
+      <span class="dot" onclick="currentSlide(3)"></span>
+    </div>
+  </section>
+
+  <script>
+    let slideIndex = 0;
+    function showSlides(n) {
+      const slides = document.querySelectorAll('.carousel-slide');
+      const dots = document.querySelectorAll('.dot');
+      if (n >= slides.length) slideIndex = 0;
+      if (n < 0) slideIndex = slides.length - 1;
+      slides.forEach(s => s.style.display = 'none');
+      dots.forEach(d => d.classList.remove('active'));
+      slides[slideIndex].style.display = 'block';
+      dots[slideIndex].classList.add('active');
+    }
+    function moveSlide(n) {
+      slideIndex += n;
+      showSlides(slideIndex);
+    }
+    function currentSlide(n) {
+      slideIndex = n;
+      showSlides(slideIndex);
+    }
+    showSlides(0);
+  </script>
+
+  <!-- Key Points -->
+  <section class="section">
+    <h2 class="section-title">Key Contributions</h2>
+    <div class="keypoints">
+      <ul>
+        <li><strong>Feasibility of Risk Control:</strong> Determining the fundamental feasibility of user-specified risk levels under finite sampling conditions.</li>
+        <li><strong>Minimum Sampling Budget:</strong> Computing the minimum sampling budget required to meet the desired risk level with statistical guarantees.</li>
+        <li><strong>Uncertainty Threshold Calibration:</strong> Filtering unreliable samples by deriving a statistically calibrated uncertainty threshold.</li>
+      </ul>
+    </div>
+  </section>
+
+
+  <!-- BibTeX -->
+  <section class="section">
+    <div class="bibtex-section">
+      <h2>BibTeX</h2>
+      <pre class="bibtex-code"><code>@inproceedings{
+wang2026safer,
+title={{SAFER}: Risk-Constrained Sample-then-Filter in Large Language Models},
+author={Qingni Wang and Yue Fan and Xin Eric Wang},
+booktitle={The Fourteenth International Conference on Learning Representations},
+year={2026},
+url={https://openreview.net/forum?id=kJmLmOvwLC}
+}</code></pre>
+    </div>
+  </section>
+
+  <footer>
+    <p>This page is built based on the <a href="https://github.com/eliahuhorwitz/Academic-project-page-template">Academic Project Page Template</a></p>
+  </footer>
+
+</body>
+</html>
